@@ -1,0 +1,84 @@
+# PR と main への push で、Rust のコードと Terraform のファイルを確かめる。
+# 鍵（Environment、Secrets）は使わない。PR のコードが動くので、権限は読み取りだけにする。
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# ジョブごとに必要な権限だけを付ける
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust のコードがあるか調べる
+        id: files
+        run: |
+          if [ -f Cargo.toml ]; then
+            echo "has_rust=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "has_rust=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice::Cargo.toml がないので Rust の確認をスキップする"
+          fi
+
+      # rust-toolchain.toml に書いたバージョンと components を入れる（ランナーに入っている rustup を使う）
+      - name: Rust のツールチェーンを入れる
+        if: steps.files.outputs.has_rust == 'true'
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      # キャッシュを保存するのは main だけ。PR のコードが作ったキャッシュを main で使わないため
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.files.outputs.has_rust == 'true'
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: cargo fmt
+        if: steps.files.outputs.has_rust == 'true'
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        if: steps.files.outputs.has_rust == 'true'
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: cargo test
+        if: steps.files.outputs.has_rust == 'true'
+        run: cargo test --locked
+
+  terraform:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # キャッシュは使わない（terraform-plan / terraform-apply と同じ）
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          cache: false
+          install_args: terraform
+
+      - name: terraform fmt
+        run: |
+          if [ -d infra/terraform ]; then
+            terraform fmt -check -recursive infra/terraform
+          else
+            echo "::notice::infra/terraform がないので terraform fmt をスキップする"
+          fi

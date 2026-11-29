@@ -1,0 +1,8 @@
+[tools]
+terraform = "1.17.2"
+
+[settings]
+lockfile = true
+locked = true
+# 公開から3日たっていないバージョンは選ばない（mise up --bump などで上げるとき）
+minimum_release_age = "3d"

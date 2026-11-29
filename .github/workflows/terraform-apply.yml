@@ -1,0 +1,65 @@
+# main への push で、Cloudflare の設定（infra/terraform）を terraform apply する。platform リポジトリの apply.yml と同じ仕組み。
+# 鍵は Environment production（main だけ。platform が書き込む）。流れは README.md。
+# 使う鍵は Terraform 用（AWS_* と CLOUDFLARE_API_TOKEN）だけ。バックアップ用の R2_BACKUP_* は渡さない。
+name: terraform-apply
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - infra/terraform/**
+  workflow_dispatch:
+
+permissions: {}
+
+# apply は同時に1つだけ動かし、途中で止めない
+concurrency:
+  group: terraform
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          # キャッシュは使わない（PR のコードが動くジョブと apply でキャッシュを共有しないため）
+          cache: false
+          install_args: terraform
+
+      - name: Terraform のファイルがあるか調べる
+        id: files
+        run: |
+          if compgen -G "infra/terraform/*.tf" > /dev/null; then
+            echo "has_tf=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "has_tf=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice::Terraform のファイルがないので apply をスキップする"
+          fi
+
+      - name: terraform init
+        if: steps.files.outputs.has_tf == 'true'
+        env:
+          TF_IN_AUTOMATION: "1"
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL_S3: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: terraform -chdir=infra/terraform init -input=false -no-color
+
+      - name: terraform apply
+        if: steps.files.outputs.has_tf == 'true'
+        env:
+          TF_IN_AUTOMATION: "1"
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL_S3: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TF_VAR_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: terraform -chdir=infra/terraform apply -auto-approve -input=false -no-color
