@@ -2,6 +2,15 @@
 
 lockfile_version = 4
 
+[[tools.rust]]
+version = "1.100.0"
+backend = "core:rust"
+specifiers = ["1.100.0"]
+
+[tools.rust.options]
+components = "clippy,rustfmt"
+profile = "minimal"
+
 [[tools.terraform]]
 version = "1.17.2"
 backend = "aqua:hashicorp/terraform"

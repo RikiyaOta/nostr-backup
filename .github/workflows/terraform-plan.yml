@@ -60,14 +60,14 @@ jobs:
       status: ${{ steps.result.outputs.status }}
       plan: ${{ steps.result.outputs.plan }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ needs.check.outputs.head_sha }}
           persist-credentials: false
 
       # PR の mise.toml と mise.lock に従ってツールを入れる（mise.lock があれば --locked が付く）
       # キャッシュは使わない（PR のコードが動くジョブと apply でキャッシュを共有しないため）
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@v5.3.0
         with:
           cache: false
           install_args: terraform
