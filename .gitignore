@@ -1,0 +1,8 @@
+# Rust
+/target/
+
+# Terraform（state は R2 にある。ローカルには置かない）
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
