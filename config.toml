@@ -2,7 +2,7 @@
 # R2 の鍵は環境変数で渡す（README の「環境変数」）。
 
 # 自分の公開鍵。npub 形式と hex 形式の両方を受け付ける。秘密鍵（nsec）は書かない
-pubkey = "npub1..."
+pubkey = "npub1vg07ayjj6xmvya8vdzss4gw0zdge6a95gk038h4xpfw066x9vxqsp22ygn"
 
 [relays]
 # 最初に問い合わせるリレー
