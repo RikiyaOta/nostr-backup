@@ -2,7 +2,7 @@
 //!
 //! `until` を過去へずらしながら取得する。`until = min_ts - 1` にはしない。
 //! 同じ `created_at` のイベントがページの境目をまたぐと取りこぼすため、`until = min_ts`（その時刻を含む）にして、
-//! 重複は `seen` で除く。終了条件は「新しい ID が無い」「since より古い」「max_pages」の3つだけ。
+//! 重複は `seen` で除く。終了条件は「新しい ID が無い」「since より前」「max_pages」の3つだけ。
 //! 返ってきた件数が limit より少なくても終わらない（リレーごとの上限が limit より小さいことがあるため）。
 
 use std::collections::HashSet;
@@ -104,7 +104,10 @@ pub async fn paginate<S: PageSource>(source: &S, base: &Filter, opts: PagingOpti
             }
         };
 
-        if opts.since.is_some_and(|since| min_ts <= since) {
+        // since ちょうどの時刻のイベントが、まだ残っているかもしれない（1ページに収まらなかった場合）。
+        // そのため、min_ts == since では止めずに until = since でもう一度取る。取得済みのものしか無ければ、
+        // 上の「新しい ID が無い」で止まる（since より前には戻らない）
+        if opts.since.is_some_and(|since| min_ts < since) {
             break;
         }
         until = Some(min_ts);
@@ -402,6 +405,50 @@ mod tests {
             assert_eq!(filter.since, Some(since));
         }
         assert!(got.error.is_none());
+    }
+
+    #[tokio::test]
+    async fn does_not_miss_events_at_exactly_since_across_page_boundary() {
+        // since ちょうどの時刻のイベントが、ページの境目をまたぐ
+        let me = Keys::generate();
+        let since = Timestamp::from_secs(1_000);
+        let mut events: Vec<Event> = (0..3).map(|i| note(&me, 1_010 + i)).collect();
+        events.extend((0..4).map(|i| {
+            event_at(
+                &me,
+                Kind::Reaction,
+                since.as_secs(),
+                vec![Tag::hashtag(format!("since-{i}"))],
+            )
+        }));
+        // since より前（取らない）
+        events.extend((0..2).map(|i| note(&me, 990 - i)));
+        let relay = FakeRelay::new(events.clone(), 5);
+        let base = Filter::new().author(me.public_key());
+
+        let got = paginate(
+            &relay,
+            &base,
+            PagingOptions {
+                since: Some(since),
+                page_limit: 5,
+                max_pages: 100,
+            },
+        )
+        .await;
+        let expected: Vec<Event> = events
+            .iter()
+            .filter(|e| e.created_at >= since)
+            .cloned()
+            .collect();
+        assert_eq!(ids(&got.events), ids(&expected));
+        assert_eq!(got.events.len(), expected.len(), "重複がある");
+        assert!(got.error.is_none());
+        // 1回目: 新しい 3 件と since ちょうどの 2 件。2回目（until = since）: 残りの 2 件。3回目: 新しい ID が無い → 終わり
+        assert_eq!(got.pages, 3);
+        for filter in relay.requests.lock().unwrap().iter() {
+            assert_eq!(filter.since, Some(since));
+        }
     }
 
     #[tokio::test]
