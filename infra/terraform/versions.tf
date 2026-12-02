@@ -10,6 +10,7 @@ terraform {
 
   # state は platform が作った R2 バケット nostr-backup-tfstate に置く。
   # 接続先はワークフローが AWS_ENDPOINT_URL_S3 で渡し、認証情報は AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY で渡す
+  # （中身は Secret の TFSTATE_R2_ACCESS_KEY_ID / TFSTATE_R2_SECRET_ACCESS_KEY）
   # （どちらも Environment production。platform が書き込む）。
   backend "s3" {
     bucket       = "nostr-backup-tfstate"
@@ -27,5 +28,6 @@ terraform {
   }
 }
 
-# 認証は環境変数 CLOUDFLARE_API_TOKEN（platform が発行した nostr-backup-ci トークン）
+# 認証は環境変数 CLOUDFLARE_API_TOKEN（platform が発行した nostr-backup-terraform トークン）。
+# 中身は Secret の TERRAFORM_CLOUDFLARE_API_TOKEN
 provider "cloudflare" {}
