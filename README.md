@@ -129,7 +129,7 @@ nostr-backup run --mode daily|sweep
 
 1. platform に `module "nostr_backup_github"` と `module "nostr_backup_cloudflare"` が入っている（リポジトリ、tfstate、Terraform 用トークン）
 2. このリポジトリの `infra/terraform/` が入った PR で `/plan` → マージ → apply で、`nostr-backup-data` ができる
-3. platform で `r2_keys`（`BACKUP_R2_*`）を入れる PR を `/plan` → マージする（済み）
+3. platform で `r2_keys`（`BACKUP_R2_*`）を入れる PR を `/plan` → マージする
 4. `backup.yml` と `sweep.yml` が入ったら、Actions › sweep › Run workflow で、初回の全件取得を行う
 5. ログとサマリで、ページングが働いていること（ページ数が 2 以上のリレー × フィルタがあること）と、新規保存の件数を確かめる
 
