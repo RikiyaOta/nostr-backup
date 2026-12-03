@@ -1,0 +1,33 @@
+# nostr-backup の設定。公開してよい値だけを置く（このリポジトリは公開されている）。
+# R2 の鍵は環境変数で渡す（README の「環境変数」）。
+
+# 自分の公開鍵。npub 形式と hex 形式の両方を受け付ける。秘密鍵（nsec）は書かない
+pubkey = "npub1vg07ayjj6xmvya8vdzss4gw0zdge6a95gk038h4xpfw066x9vxqsp22ygn"
+
+[relays]
+# 最初に問い合わせるリレー
+seed = [
+  "wss://relay.damus.io",
+  "wss://nos.lol",
+]
+# 自分の kind 10002（使っているリレーの一覧）に載っているリレーも取得元に加える
+use_nip65 = true
+# 自分の kind 10050（DM を受け取るリレーの一覧）に載っているリレーも取得元に加える
+use_dm_relays = true
+# 取得元リレーの上限（暴走を防ぐ）
+max_relays = 20
+
+[fetch]
+# daily モードで遡る日数
+window_days = 7
+# 1 回の REQ の limit
+page_limit = 500
+# 1 リレー × 1 フィルタあたりの最大ページ数（無限ループを防ぐ）
+max_pages = 200
+# 1 回の REQ で EOSE を待つ秒数
+req_timeout_secs = 20
+# 同時に問い合わせるリレー数
+concurrency = 5
+
+[storage]
+bucket = "nostr-backup-data"
