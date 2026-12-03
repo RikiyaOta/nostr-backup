@@ -16,7 +16,7 @@
   - 秘密を出す `output`
   - `data "external"`、`local-exec`、`remote-exec`、`http` data source
   - バケットのライフサイクルルール（自動で消える設定）
-- **backup / sweep のジョブに渡す鍵は `R2_BACKUP_*` だけにする。** `CLOUDFLARE_API_TOKEN` と `AWS_*` は Terraform の plan / apply だけで使う。日次処理では外部のクレートが動くので、依存が乗っ取られても、被害がバックアップ用バケットの範囲で収まるようにするため。
+- **backup / sweep のジョブに渡す鍵は `BACKUP_R2_*` だけにする。** `TERRAFORM_CLOUDFLARE_API_TOKEN` と `TFSTATE_R2_*` は Terraform の plan / apply だけで使う。日次処理では外部のクレートが動くので、依存が乗っ取られても、被害がバックアップ用バケットの範囲で収まるようにするため。
 - **イベントの content をログ、サマリ、artifact に出さない。** 出してよいのは id、kind、件数、リレーの URL まで。artifact は作らない（公開リポジトリの artifact は誰でもダウンロードできる）。
 - **R2 のオブジェクトを消さない。** kind 5（削除リクエスト）を受け取っても、対象のイベントは消さない。
 

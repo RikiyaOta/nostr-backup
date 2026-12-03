@@ -29,10 +29,10 @@ Nostr の自分のイベントを外部リレーから Cloudflare R2 にバッ�
 
 | 何を | どこで管理するか |
 | --- | --- |
-| GitHub リポジトリ、main のブランチ保護、Environment `production`（main だけが使える） | platform（`module "nostr_backup"`） |
-| tfstate 用バケット `nostr-backup-tfstate` と、そのバケット専用の R2 キー | platform |
-| CI 用の Cloudflare トークン（権限は `Workers R2 Storage Write` だけ） | platform |
-| バックアップ用バケット `nostr-backup-data` だけに届く R2 キー（日次処理用） | platform（`app_r2_keys`） |
+| GitHub リポジトリ、main のブランチ保護、Environment `production`（main だけが使える） | platform（`module "nostr_backup_github"`） |
+| tfstate 用バケット `nostr-backup-tfstate` と、そのバケット専用の R2 キー | platform（`module "nostr_backup_cloudflare"`） |
+| Terraform 用の Cloudflare トークン `nostr-backup-terraform`（権限は `Workers R2 Storage Write` だけ） | platform（`api_tokens`） |
+| バックアップ用バケット `nostr-backup-data` だけに届く R2 キー（日次処理用） | platform（`r2_keys`） |
 | バックアップ用バケット `nostr-backup-data` | このリポジトリの `infra/terraform/` |
 | Rust のコード、設定、GitHub Actions | このリポジトリ |
 
@@ -45,12 +45,14 @@ Nostr の自分のイベントを外部リレーから Cloudflare R2 にバッ�
 
 | 種類 | 名前 | 中身 | 使ってよいジョブ |
 | --- | --- | --- | --- |
-| Secret | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `nostr-backup-tfstate` だけを読み書きできる R2 キー | Terraform の plan / apply だけ |
-| Secret | `CLOUDFLARE_API_TOKEN` | CI 用トークン（`Workers R2 Storage Write`。アカウント内の全バケットに効く） | Terraform の plan / apply だけ |
-| Secret | `R2_BACKUP_ACCESS_KEY_ID` / `R2_BACKUP_SECRET_ACCESS_KEY` | `nostr-backup-data` のオブジェクトの読み書きだけができる R2 キー | backup / sweep だけ |
+| Secret | `TFSTATE_R2_ACCESS_KEY_ID` / `TFSTATE_R2_SECRET_ACCESS_KEY` | `nostr-backup-tfstate` だけを読み書きできる R2 キー | Terraform の plan / apply だけ |
+| Secret | `TERRAFORM_CLOUDFLARE_API_TOKEN` | Terraform 用トークン（`Workers R2 Storage Write`。アカウント内の全バケットに効く） | Terraform の plan / apply だけ |
+| Secret | `BACKUP_R2_ACCESS_KEY_ID` / `BACKUP_R2_SECRET_ACCESS_KEY` | `nostr-backup-data` のオブジェクトの読み書きだけができる R2 キー | backup / sweep だけ |
 | Variable | `CLOUDFLARE_ACCOUNT_ID` | メインアカウントのアカウント ID | どれでも |
 
-backup / sweep のジョブには `R2_BACKUP_*` だけを渡し、`CLOUDFLARE_API_TOKEN` と `AWS_*` は渡さない。日次処理では nostr-sdk や aws-sdk などの外部クレートが動く。万一そのどれかが乗っ取られても、被害がバックアップ用バケットの範囲で収まるようにするため。
+Secret の名前は platform の決まり（`<用途>_<サービス>_<種類>`）。ワークフローで、ツールが読む環境変数の名前に読み替える。
+
+backup / sweep のジョブには `BACKUP_R2_*` だけを渡し、`TERRAFORM_CLOUDFLARE_API_TOKEN` と `TFSTATE_R2_*` は渡さない。日次処理では nostr-sdk や aws-sdk などの外部クレートが動く。万一そのどれかが乗っ取られても、被害がバックアップ用バケットの範囲で収まるようにするため。
 
 ## 設定ファイル（`config.toml`）
 
@@ -78,8 +80,8 @@ backup / sweep のジョブには `R2_BACKUP_*` だけを渡し、`CLOUDFLARE_AP
 | 変数 | 内容 | ワークフローでの渡し方 |
 | --- | --- | --- |
 | `R2_ENDPOINT` | `https://<account_id>.r2.cloudflarestorage.com` | `https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com` |
-| `R2_ACCESS_KEY_ID` | バックアップ用バケットの R2 キー | `${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}` |
-| `R2_SECRET_ACCESS_KEY` | 同上 | `${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}` |
+| `R2_ACCESS_KEY_ID` | バックアップ用バケットの R2 キー | `${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}` |
+| `R2_SECRET_ACCESS_KEY` | 同上 | `${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}` |
 
 - 変数名を `AWS_*` にしないのは、Terraform 用の鍵と取り違えないようにするため。AWS SDK の既定の認証情報チェーンも使わない
 - どれかが欠けていたら、変数名を示して終了コード 2 で止まる（`--dry-run` のときは不要）
@@ -125,9 +127,9 @@ nostr-backup run --mode daily|sweep
 
 本人がやること。
 
-1. platform に `module "nostr_backup"` が入っている（リポジトリ、tfstate、CI 用トークン）
+1. platform に `module "nostr_backup_github"` と `module "nostr_backup_cloudflare"` が入っている（リポジトリ、tfstate、Terraform 用トークン）
 2. このリポジトリの `infra/terraform/` が入った PR で `/plan` → マージ → apply で、`nostr-backup-data` ができる
-3. platform で `app_r2_keys`（`R2_BACKUP_*`）を入れる PR を `/plan` → マージする
+3. platform で `r2_keys`（`BACKUP_R2_*`）を入れる PR を `/plan` → マージする（済み）
 4. `backup.yml` と `sweep.yml` が入ったら、Actions › sweep › Run workflow で、初回の全件取得を行う
 5. ログとサマリで、ページングが働いていること（ページ数が 2 以上のリレー × フィルタがあること）と、新規保存の件数を確かめる
 
