@@ -66,24 +66,14 @@ jobs:
           persist-credentials: false
 
       # PR の mise.toml と mise.lock に従ってツールを入れる（mise.lock があれば --locked が付く）
-      # キャッシュは使わない（PR のコードが動くジョブと apply でキャッシュを共有しないため）
+      # キャッシュは使わない。main のスコープで動くジョブ（/plan で動く PR のコード、backup / sweep の外部クレート）は
+      # どのキーのキャッシュにも書き込めるので、鍵を持つジョブが仕込まれたものを読まないようにする（README の「ツールと CI」）
       - uses: jdx/mise-action@v5.3.0
         with:
           cache: false
           install_args: terraform
 
-      - name: Terraform のファイルがあるか調べる
-        id: files
-        run: |
-          if compgen -G "infra/terraform/*.tf" > /dev/null; then
-            echo "has_tf=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "has_tf=false" >> "${GITHUB_OUTPUT}"
-            echo "::notice::Terraform のファイルがないので plan をスキップする"
-          fi
-
       - name: terraform init
-        if: steps.files.outputs.has_tf == 'true'
         env:
           TF_IN_AUTOMATION: "1"
           AWS_ACCESS_KEY_ID: ${{ secrets.TFSTATE_R2_ACCESS_KEY_ID }}
@@ -93,7 +83,6 @@ jobs:
 
       - name: terraform plan
         id: plan
-        if: steps.files.outputs.has_tf == 'true'
         env:
           TF_IN_AUTOMATION: "1"
           AWS_ACCESS_KEY_ID: ${{ secrets.TFSTATE_R2_ACCESS_KEY_ID }}
@@ -113,12 +102,9 @@ jobs:
         id: result
         if: always()
         env:
-          HAS_TF: ${{ steps.files.outputs.has_tf }}
           PLAN_CODE: ${{ steps.plan.outputs.code }}
         run: |
-          if [ "${HAS_TF}" = "false" ]; then
-            status="skipped"
-          elif [ "${PLAN_CODE}" = "0" ]; then
+          if [ "${PLAN_CODE}" = "0" ]; then
             status="success"
           else
             status="failure"
@@ -165,7 +151,6 @@ jobs:
         run: |
           case "${STATUS}" in
             success) title="✅ plan が成功した" ;;
-            skipped) title="⏭️ Terraform のファイルがないので plan をスキップした" ;;
             *)       title="❌ plan が失敗した" ;;
           esac
           body="${RUNNER_TEMP}/comment.md"
