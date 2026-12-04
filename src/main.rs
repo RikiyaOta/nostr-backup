@@ -99,9 +99,20 @@ fn init_logging() {
         .init();
 }
 
+/// rustls（TLS）が使う暗号処理の実装を、プロセス全体の既定として選ぶ。
+///
+/// rustls 0.23 は、`ring` と `aws-lc-rs` の両方の feature が有効だと、既定の実装を自動では決められず、
+/// 最初の TLS 接続で panic する。このツールでは、nostr-sdk（async-wsocket）が `ring` を、
+/// aws-sdk-s3（aws-smithy-http-client）が `aws-lc-rs` を有効にするので、両方が入る。
+/// nostr-sdk の既定に合わせて `ring` を選ぶ。すでに選ばれていれば何もしない。
+fn install_crypto_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    install_crypto_provider();
     init_logging();
     ExitCode::from(match cli.command {
         Command::Run {
@@ -202,5 +213,20 @@ async fn export_command(out: &std::path::Path, config_path: &std::path::Path, ki
             tracing::error!(error = %e, "書き出しに失敗した");
             exit::STORE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::install_crypto_provider;
+
+    // 既定の実装が選ばれていないと、TLS の設定を作る時点で panic する（初回の sweep で実際に起きた）
+    #[test]
+    fn 既定の暗号処理の実装を選べば_tls_の設定を作れる() {
+        install_crypto_provider();
+        // 2 回呼んでも panic しない
+        install_crypto_provider();
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+        let _ = rustls::ClientConfig::builder();
     }
 }
