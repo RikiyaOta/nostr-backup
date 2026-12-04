@@ -1,0 +1,64 @@
+# 月に 1 回、全期間の自分のイベントをリレーから取り、R2 に保存する（README.md の「処理の流れ」）。
+# backup（daily）で取りこぼしたものも拾う。初回の全件取得も、これを手で実行する（README.md の「初回の手順」）。
+# 鍵は Environment production（main だけ。platform が書き込む）。
+# 渡す鍵は BACKUP_R2_*（nostr-backup-data だけに届く R2 キー）だけ。Terraform 用の鍵は渡さない（AGENTS.md）。
+name: sweep
+
+on:
+  schedule:
+    # 毎月 1 日の 05:41（JST）。backup（04:23）と重ならないようにずらす
+    - cron: "41 20 1 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# backup と sweep は同時に動かさない（同じバケットに同じイベントを二重に書くだけで害はないが、無駄なので）
+concurrency:
+  group: nostr-backup
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    environment: production
+    # 全期間をページングするので、backup より長めにする
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # キャッシュは使わない（PR のコードが動くジョブとキャッシュを共有しないため。ci.yml と同じ）
+      - uses: jdx/mise-action@v5.3.0
+        with:
+          cache: false
+          install_args: rust
+
+      - name: ビルド
+        run: cargo build --release --locked
+
+      # 終了コードが 0 以外なら失敗にする（2: 設定・環境変数、3: すべてのリレーで失敗、4: R2 のエラー）。
+      # 一部のリレーの失敗では失敗にならない。結果はログとサマリに出る
+      - name: 全件のバックアップ
+        env:
+          R2_ENDPOINT: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          R2_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+        run: ./target/release/nostr-backup run --mode sweep
+
+  # 公開リポジトリの schedule は、60 日間動きがないと GitHub が止める。
+  # 自分自身を API で有効にし直して、止まらないようにする（README.md の「60 日の自動停止」）。
+  # actions: write が要るので、外部のクレートが動く sweep ジョブとは分ける。コードはチェックアウトしない
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: このワークフローを有効にし直す
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh api --method PUT "repos/${REPO}/actions/workflows/sweep.yml/enable"
