@@ -130,12 +130,20 @@ nostr-backup run --mode daily|sweep
 1. platform に `module "nostr_backup_github"` と `module "nostr_backup_cloudflare"` が入っている（リポジトリ、tfstate、Terraform 用トークン）
 2. このリポジトリの `infra/terraform/` が入った PR で `/plan` → マージ → apply で、`nostr-backup-data` ができる
 3. platform で `r2_keys`（`BACKUP_R2_*`）を入れる PR を `/plan` → マージする
-4. `backup.yml` と `sweep.yml` が入ったら、Actions › sweep › Run workflow で、初回の全件取得を行う
+4. `backup.yml` と `sweep.yml` が入ったら、Actions › sweep › Run workflow で、初回の全件取得を行う（月 1 回の定期実行を待たない）
 5. ログとサマリで、ページングが働いていること（ページ数が 2 以上のリレー × フィルタがあること）と、新規保存の件数を確かめる
 
 ## 手動実行
 
 GitHub Actions では、Actions の画面から backup（daily）または sweep を選んで Run workflow を押す。
+
+| ワークフロー | モード | 定期実行 |
+| --- | --- | --- |
+| `backup.yml` | daily（直近 `window_days` 日） | 毎日 04:23（JST） |
+| `sweep.yml` | sweep（全期間） | 毎月 1 日 05:41（JST） |
+
+- 終了コードが 0 以外のとき（[終了コード](#終了コード)）は、ジョブが失敗して GitHub から通知が届く
+- backup と sweep は同時に動かない（`concurrency` が同じ）
 
 手元では、Rust を mise で入れてから実行する。
 
@@ -183,7 +191,7 @@ NIP-59 では、gift wrap の `created_at` は最大 2 日ほど過去にずら�
 
 公開リポジトリの `schedule` は、リポジトリに 60 日間動きがないと GitHub が自動で止める。main は保護されているので、ワークフローからコミットして「動き」を作ることはできない。
 
-- backup / sweep のワークフローの最後に、自分自身のワークフローを API で有効にし直すジョブを置く（backup / sweep を追加する PR で入れる）
+- backup / sweep のワークフローに、自分自身のワークフローを API で有効にし直すジョブ（`keepalive`）を置いている。`actions: write` が要るので、外部のクレートが動くジョブとは分け、コードもチェックアウトしない
 - それでも止まったら、Actions の画面でそのワークフローを開き、「Enable workflow」を押して有効にし直す
 
 ## 設計メモ
