@@ -205,6 +205,12 @@ NIP-59 では、gift wrap の `created_at` は最大 2 日ほど過去にずら�
 - 既定の feature（`ring`、`rustls-tls-webpki-roots`）だけを使う。nostr 本体も既定は `std` だけなので、DM の復号（NIP-04 / NIP-44）、NIP-46、ウォレットなどは入らない。advisory の対象になっていた機能はコンパイルされない
 - 推移的な依存のうち、公開から 3 日たっていなかったもの（arrayvec、cc、find-msvc-tools、ipnet、opaquerr）は、`cargo update --precise` で 3 日以上前の版に下げた
 
+### TLS の暗号処理の実装
+
+- rustls 0.23 は、`ring` と `aws-lc-rs` の両方の feature が有効だと、既定の実装を自動では決められず、最初の TLS 接続で panic する。このツールでは nostr-sdk（async-wsocket）が `ring` を、aws-sdk-s3 が `aws-lc-rs` を有効にするので、両方が入る
+- そこで、起動時に `ring` をプロセス全体の既定として選ぶ（`src/main.rs` の `install_crypto_provider`）。nostr-sdk の既定に合わせた
+- テストのリレー（MockRelay）は `ws://` なので TLS を使わず、テストでは気づけなかった。初回の sweep で panic して分かった
+
 ### 1 ページの取得
 
 - nostr-sdk の `Relay::fetch_events` は使わない。SDK は、タイムアウトや切断のときも、EOSE を受け取ったときと同じようにストリームを閉じる。そのため、失敗を記録できず、何も届かないうちにタイムアウトすると「新しい ID がない」としてページングを打ち切ってしまう

@@ -13,6 +13,8 @@ aws-sdk-s3 = "1.162.0"
 clap = { version = "4.6.10", features = ["derive"] }
 futures = "0.3.34"
 nostr-sdk = "=0.45.7"
+# TLS の暗号処理の実装を明示的に選ぶため（src/main.rs の install_crypto_provider）。版は依存が使っているものに合わせる
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time", "fs", "io-util"] }
