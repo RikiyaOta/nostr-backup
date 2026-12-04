@@ -261,4 +261,8 @@ NIP-59 では、gift wrap の `created_at` は最大 2 日ほど過去にずら�
 ### ツールと CI
 
 - Rust は `rust-toolchain.toml` ではなく mise で管理する（PR #1 のレビュー）。`mise.toml` で 1.100.0 に固定している
-- CI ではビルドのキャッシュを使わない（PR のコードが動くジョブとキャッシュを共有しないため）。Dependabot も今は入れない
+- キャッシュは、鍵を持たない `ci.yml` だけで使う（mise のツールと、cargo の依存・ビルド結果）。鍵を持つジョブ（backup / sweep / terraform-plan / terraform-apply）はキャッシュを読まない
+  - GitHub Actions のキャッシュは、main のスコープで動くジョブなら、どのキーにも書き込める（ジョブの `permissions` では止められず、キーは早い者勝ち）。このリポジトリでは、`/plan`（`issue_comment` なので main のスコープで、PR のコードが動く）と backup / sweep（外部のクレートが動く）がそれに当たる
+  - 鍵を持つジョブが、仕込まれたキャッシュ（偽のツールなど）を読まないようにするため。キャッシュから戻したツールは、`mise.lock` のチェックサムの検証も通らない
+  - `ci.yml` のキャッシュが汚されても、鍵は漏れない（CI の結果をごまかされる可能性は残る）
+- Dependabot は今は入れない
