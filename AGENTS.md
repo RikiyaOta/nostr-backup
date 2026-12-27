@@ -22,7 +22,8 @@
 
 ## 作業の進め方
 
-- **`.github/` の変更は、コミットまでにして、push は本人に依頼する。** AI 用の GitHub App には Workflows の権限がない。PR の説明の冒頭で、`.github/` を変更することを明記する。
+- **`.github/workflows/` を push できるかは、動かし方で変わる。** 公式の Claude GitHub App 経由（web 版の Claude Code など）なら push できるので、自分で push して PR を作る。自作の AI 用 App は Workflows 権限がなく拒否されるので、変更はコミットまでにして、push は本人に依頼する。`gh actions-lock` を実行できない環境では、`actions.lock` を手で書き換えずに、本人に実行を頼む。
+- **`.github/` を変更する場合は、PR の説明の冒頭でそのことを明記する。**
 - **新しい provider、依存クレート、action を追加する場合は、PR の説明で理由を書く。**
 - **`infra/terraform/` を変える PR には、期待する plan の内容（追加・変更・削除の件数と対象）を書く。** `destroy` や `replace` が起きる場合は、その理由を書く。
 - **`terraform apply` は、削除か作り直しがあると何も変えずに止まる。** 意図どおりなら、オーナーが `terraform-apply.yml` を手動で実行し、`allow_destroy` にチェックを付ける。AI は `allow_destroy` を使わず、止まった理由と対象のリソースを本人に伝える。
