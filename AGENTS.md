@@ -25,6 +25,7 @@
 - **`.github/` の変更は、コミットまでにして、push は本人に依頼する。** AI 用の GitHub App には Workflows の権限がない。PR の説明の冒頭で、`.github/` を変更することを明記する。
 - **新しい provider、依存クレート、action を追加する場合は、PR の説明で理由を書く。**
 - **`infra/terraform/` を変える PR には、期待する plan の内容（追加・変更・削除の件数と対象）を書く。** `destroy` や `replace` が起きる場合は、その理由を書く。
+- **`terraform apply` は、削除か作り直しがあると何も変えずに止まる。** 意図どおりなら、オーナーが `terraform-apply.yml` を手動で実行し、`allow_destroy` にチェックを付ける。AI は `allow_destroy` を使わず、止まった理由と対象のリソースを本人に伝える。
 - 1 つの PR では 1 つの目的だけを扱う。
 
 ## ツールと依存

@@ -9,6 +9,11 @@ on:
     paths:
       - infra/terraform/**
   workflow_dispatch:
+    inputs:
+      allow_destroy:
+        description: 削除や作り直しを含む apply を許可する（オーナーだけが使う）
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -45,10 +50,24 @@ jobs:
 
       - name: terraform apply
         env:
+          ALLOW_DESTROY: ${{ inputs.allow_destroy }}
           TF_IN_AUTOMATION: "1"
           AWS_ACCESS_KEY_ID: ${{ secrets.TFSTATE_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.TFSTATE_R2_SECRET_ACCESS_KEY }}
           AWS_ENDPOINT_URL_S3: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
           CLOUDFLARE_API_TOKEN: ${{ secrets.TERRAFORM_CLOUDFLARE_API_TOKEN }}
           TF_VAR_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: terraform -chdir=infra/terraform apply -auto-approve -input=false -no-color
+        run: |
+          plan="${RUNNER_TEMP}/tfplan"
+          terraform -chdir=infra/terraform plan -input=false -no-color -out="${plan}"
+          terraform -chdir=infra/terraform show -json "${plan}" > "${plan}.json"
+          # 作り直し（replace）も delete を含む
+          deletes="$(jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "- " + .address' "${plan}.json")"
+          rm -f "${plan}.json"
+          if [ -n "${deletes}" ] && [ "${ALLOW_DESTROY}" != "true" ]; then
+            echo "::error::削除か作り直しがあるので、apply せずに止めた"
+            printf '%s\n' "${deletes}"
+            printf '## apply せずに止めた\n\n次のリソースの削除か作り直しがある。何も変更していない。\n\n%s\n\n意図どおりなら、オーナーがこのワークフローを allow_destroy にチェックを付けて手動で実行する。\n' "${deletes}" >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+          terraform -chdir=infra/terraform apply -input=false -no-color "${plan}"
