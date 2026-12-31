@@ -4,6 +4,7 @@
 mod config;
 mod export;
 mod fetch;
+mod push;
 mod relays;
 mod report;
 mod run;
@@ -32,6 +33,8 @@ mod exit {
     pub const ALL_RELAYS_FAILED: u8 = 3;
     /// R2 の読み書きでエラーがあった
     pub const STORE: u8 = 4;
+    /// リレーへの送信が途中で止まった
+    pub const PUSH: u8 = 5;
 }
 
 #[derive(Parser)]
@@ -65,6 +68,17 @@ enum Command {
         /// この kind だけを書き出す（複数指定できる）
         #[arg(long = "kind")]
         kinds: Vec<u16>,
+    },
+    /// R2 にある自分のイベントを、1つのリレーに古い順に送る
+    Push {
+        /// 送り先のリレー（wss:// だけ）
+        #[arg(long)]
+        to: String,
+        /// 新規に入った件数がこれに達したら止める。もう一度動かせば続きから入る
+        #[arg(long, default_value_t = 2000)]
+        max_new: usize,
+        #[arg(long, default_value = "config.toml")]
+        config: PathBuf,
     },
 }
 
@@ -121,6 +135,11 @@ async fn main() -> ExitCode {
             dry_run,
         } => run_command(mode, &config, dry_run).await,
         Command::Export { out, config, kinds } => export_command(&out, &config, &kinds).await,
+        Command::Push {
+            to,
+            max_new,
+            config,
+        } => push_command(&to, max_new, &config).await,
     })
 }
 
@@ -213,6 +232,58 @@ async fn export_command(out: &std::path::Path, config_path: &std::path::Path, ki
             tracing::error!(error = %e, "書き出しに失敗した");
             exit::STORE
         }
+    }
+}
+
+async fn push_command(to: &str, max_new: usize, config_path: &std::path::Path) -> u8 {
+    let Some(config) = load_config(config_path) else {
+        return exit::CONFIG;
+    };
+    let Some(url) = relays::normalize_relay_url(to) else {
+        tracing::error!("--to には wss:// の URL を指定する");
+        return exit::CONFIG;
+    };
+    let Some(store) = load_store(&config) else {
+        return exit::CONFIG;
+    };
+    let loaded = match export::load(&store, &config.pubkey, &[]).await {
+        Ok(loaded) => loaded,
+        Err(e) => {
+            tracing::error!(error = %e, "R2 から読み出せない");
+            return exit::STORE;
+        }
+    };
+    let timeout = std::time::Duration::from_secs(config.fetch.req_timeout_secs);
+    let relay = match fetch::RelaySource::connect(&url, timeout).await {
+        Ok(relay) => relay,
+        Err(e) => {
+            tracing::error!(relay = %url, error = %e, "リレーに接続できない");
+            return exit::PUSH;
+        }
+    };
+    let summary = push::push(
+        &relay,
+        &config.pubkey,
+        &loaded.events,
+        max_new,
+        push::SEND_INTERVAL,
+    )
+    .await;
+    relay.disconnect();
+    report::append_step_summary(&summary.to_markdown(&url, loaded.invalid, loaded.errors));
+    summary.log(&url);
+
+    if summary.stopped.is_some() {
+        exit::PUSH
+    } else if loaded.invalid > 0 || loaded.errors > 0 {
+        tracing::error!(
+            invalid = loaded.invalid,
+            errors = loaded.errors,
+            "R2 に、読めないか検証に通らないオブジェクトがあった"
+        );
+        exit::STORE
+    } else {
+        exit::OK
     }
 }
 

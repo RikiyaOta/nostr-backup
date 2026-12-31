@@ -2,7 +2,7 @@
 
 Nostr の自分のイベントを外部リレーから Cloudflare R2 にバックアップするバッチ。
 
-自分の Nostr のデータは、他人が公開している外部リレーにしか存在しない。そこで、自分に関係するイベントを GitHub Actions で定期的に吸い出し、R2 のバケット `nostr-backup-data` に 1 イベント 1 オブジェクトで保存する。Nostr のイベントは署名済みの JSON なので、保存先はただの置き場でよい。復元は、イベントを任意のリレーに送り直すだけで済む。
+自分の Nostr のデータは、他人が公開している外部リレーにしか存在しない。そこで、自分に関係するイベントを GitHub Actions で定期的に吸い出し、R2 のバケット `nostr-backup-data` に 1 イベント 1 オブジェクトで保存する。Nostr のイベントは署名済みの JSON なので、保存先はただの置き場でよい。復元は、イベントを任意のリレーに送り直すだけで済む（`push`）。
 
 このリポジトリは公開されている。コード、PR、Actions のログはすべて誰でも見られる。
 
@@ -23,7 +23,7 @@ Nostr の自分のイベントを外部リレーから Cloudflare R2 にバッ�
 - 画像などのメディア
 - 他人が書いた、自分宛てのメンションやリプライ（フィルタ A・B のどちらにも入らない）
 - NIP-40 の期限（`expiration` タグ）が過ぎたイベント（[設計メモ](#設計メモ)）
-- リレーへの再送信（restore）の機能。`export` で JSONL を出すところまで
+- 自分のリレー（`wss://relay.rikiyaota.kyoto`）で、daily や sweep の合間に置き換わった版。リレーは置き換え・削除されたイベントを配信しないので、R2 には入らず、リレーの Durable Object にだけ残る。Cloudflare の管理画面の Data Studio で見られる
 
 ### DM（gift wrap）の取りこぼし
 
@@ -54,12 +54,12 @@ Nostr の自分のイベントを外部リレーから Cloudflare R2 にバッ�
 | --- | --- | --- | --- |
 | Secret | `TFSTATE_R2_ACCESS_KEY_ID` / `TFSTATE_R2_SECRET_ACCESS_KEY` | `nostr-backup-tfstate` だけを読み書きできる R2 キー | Terraform の plan / apply だけ |
 | Secret | `TERRAFORM_CLOUDFLARE_API_TOKEN` | Terraform 用トークン（`Workers R2 Storage Write`。アカウント内の全バケットに効く） | Terraform の plan / apply だけ |
-| Secret | `BACKUP_R2_ACCESS_KEY_ID` / `BACKUP_R2_SECRET_ACCESS_KEY` | `nostr-backup-data` のオブジェクトの読み書きだけができる R2 キー | backup / sweep だけ |
+| Secret | `BACKUP_R2_ACCESS_KEY_ID` / `BACKUP_R2_SECRET_ACCESS_KEY` | `nostr-backup-data` のオブジェクトの読み書きだけができる R2 キー | backup / sweep / push だけ |
 | Variable | `CLOUDFLARE_ACCOUNT_ID` | メインアカウントのアカウント ID | どれでも |
 
 Secret の名前は platform の決まり（`<用途>_<サービス>_<種類>`）。ワークフローで、ツールが読む環境変数の名前に読み替える。
 
-backup / sweep のジョブには `BACKUP_R2_*` だけを渡し、`TERRAFORM_CLOUDFLARE_API_TOKEN` と `TFSTATE_R2_*` は渡さない。日次処理では nostr-sdk や aws-sdk などの外部クレートが動く。万一そのどれかが乗っ取られても、被害がバックアップ用バケットの範囲で収まるようにするため。
+backup / sweep / push のジョブには `BACKUP_R2_*` だけを渡し、`TERRAFORM_CLOUDFLARE_API_TOKEN` と `TFSTATE_R2_*` は渡さない。日次処理では nostr-sdk や aws-sdk などの外部クレートが動く。万一そのどれかが乗っ取られても、被害がバックアップ用バケットの範囲で収まるようにするため。
 
 ## 設定ファイル（`config.toml`）
 
@@ -128,7 +128,8 @@ nostr-backup run --mode daily|sweep
 | 正常（一部のリレーが失敗していても、少なくとも 1 つのリレーで両方のフィルタが成功した） | 0 |
 | 設定・環境変数のエラー | 2 |
 | すべてのリレーで失敗した | 3 |
-| R2 への書き込みや HEAD で、エラーが 1 件でもあった | 4 |
+| R2 の読み書きでエラーが 1 件でもあった。`export` と `push` では、検証に通らないオブジェクトがあった場合も含む | 4 |
+| `push` で、リレーに接続できないか、送信が途中で止まった | 5 |
 
 ## 初回の手順
 
@@ -148,9 +149,10 @@ GitHub Actions では、Actions の画面から backup（daily）または sweep
 | --- | --- | --- |
 | `backup.yml` | daily（直近 `window_days` 日） | 毎日 04:23（JST） |
 | `sweep.yml` | sweep（全期間） | 毎月 1 日 05:41（JST） |
+| `push.yml` | 自分のリレーに送る（[push](#push)） | なし（手動だけ） |
 
 - 終了コードが 0 以外のとき（[終了コード](#終了コード)）は、ジョブが失敗して GitHub から通知が届く
-- backup と sweep は同時に動かない（`concurrency` が同じ）
+- backup、sweep、push は同時に動かない（`concurrency` が同じ）
 
 手元では、Rust を mise で入れてから実行する。
 
@@ -185,8 +187,21 @@ R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... \
 復元の例（概略）:
 
 - **strfry に取り込む**: `strfry import < events.jsonl`（strfry は JSONL を標準入力から読む）。取り込んだ strfry を自分のリレーとして公開すれば、そこから読める
-- **外部のリレーに送り直す**: nak などで、1 行ずつリレーに送る。イベントは署名済みなので、送り直しても中身は変わらない。nak の使い方はバージョンによって違うので、nak のドキュメントで確かめる
+- **リレーに送り直す**: 下の `push` を使う。イベントは署名済みなので、送り直しても中身は変わらない
 - 置き換え型のイベント（kind 0、3、10002 など）は、全部の版を送っても、リレーは最新の版だけを残す
+
+## push
+
+```sh
+./target/release/nostr-backup push --to wss://relay.rikiyaota.kyoto --max-new 2000
+```
+
+R2 にある自分のイベントを検証し、`created_at` の昇順で 1 件ずつ送って、リレーの `OK` を待つ。R2 の環境変数が必要。ふだんは Actions の `push` を手動で動かす。
+
+- 新規に入った件数が `--max-new`（既定 2000）に達したら止まる。もう一度動かすと最初から送り直し、すでにあるものは `duplicate:` になって数に入らないので、続きから入る。新規が 0 件になったら完了
+- gift wrap など、自分の署名ではないものは送らず、件数だけを出す
+- `invalid:`、`blocked:`、`restricted:` で拒否されたものは、件数に数えて続ける。ほかの理由（`error:`、`rate-limited:` など）、時間切れ、切断では、終了コード 5 で止まる
+- リレーの頻度の上限（平均 10 件/秒）を超えないように、150 ミリ秒以上の間隔を空ける
 
 ## gift wrap の `created_at` のずれと `window_days`
 
@@ -261,7 +276,7 @@ NIP-59 では、gift wrap の `created_at` は最大 2 日ほど過去にずら�
 ### ツールと CI
 
 - Rust は `rust-toolchain.toml` ではなく mise で管理する（PR #1 のレビュー）。`mise.toml` で 1.100.0 に固定している
-- キャッシュは、鍵を持たない `ci.yml` だけで使う（mise のツールと、cargo の依存・ビルド結果）。鍵を持つジョブ（backup / sweep / terraform-plan / terraform-apply）はキャッシュを読まない
+- キャッシュは、鍵を持たない `ci.yml` だけで使う（mise のツールと、cargo の依存・ビルド結果）。鍵を持つジョブ（backup / sweep / push / terraform-plan / terraform-apply）はキャッシュを読まない
   - GitHub Actions のキャッシュは、main のスコープで動くジョブなら、どのキーにも書き込める（ジョブの `permissions` では止められず、キーは早い者勝ち）。このリポジトリでは、`/plan`（`issue_comment` なので main のスコープで、PR のコードが動く）と backup / sweep（外部のクレートが動く）がそれに当たる
   - 鍵を持つジョブが、仕込まれたキャッシュ（偽のツールなど）を読まないようにするため。キャッシュから戻したツールは、`mise.lock` のチェックサムの検証も通らない
   - `ci.yml` のキャッシュが汚されても、鍵は漏れない（CI の結果をごまかされる可能性は残る）

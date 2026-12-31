@@ -222,18 +222,23 @@ impl Report {
 
     /// `$GITHUB_STEP_SUMMARY` があれば追記する
     pub fn write_step_summary(&self) {
-        let Ok(path) = std::env::var("GITHUB_STEP_SUMMARY") else {
-            return;
-        };
-        use std::io::Write;
-        let result = std::fs::OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(&path)
-            .and_then(|mut f| f.write_all(self.to_markdown().as_bytes()));
-        if let Err(e) = result {
-            tracing::warn!(error = %e, "GITHUB_STEP_SUMMARY に書けなかった");
-        }
+        append_step_summary(&self.to_markdown());
+    }
+}
+
+/// GitHub Actions のサマリに書き足す。Actions の外では何もしない
+pub fn append_step_summary(markdown: &str) {
+    let Ok(path) = std::env::var("GITHUB_STEP_SUMMARY") else {
+        return;
+    };
+    use std::io::Write;
+    let result = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(&path)
+        .and_then(|mut f| f.write_all(markdown.as_bytes()));
+    if let Err(e) = result {
+        tracing::warn!(error = %e, "GITHUB_STEP_SUMMARY に書けなかった");
     }
 }
 

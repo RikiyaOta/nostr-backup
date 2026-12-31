@@ -1,0 +1,50 @@
+# R2 にある自分のイベントを、自分のリレーに送る（README.md の「push」）。手動でだけ動かす。
+# 新規が max_new 件に達したら止まる。新規が 0 件になるまで、1 日 1 回を目安に繰り返す。
+# 鍵は Environment production（main だけ。platform が書き込む）。
+# 渡す鍵は BACKUP_R2_*（nostr-backup-data だけに届く R2 キー）だけ。Terraform 用の鍵は渡さない（AGENTS.md）。
+name: push
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_new:
+        description: 新規に入れる件数の上限
+        type: number
+        default: 2000
+
+permissions: {}
+
+# backup / sweep と同時に動かさない
+concurrency:
+  group: nostr-backup
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # キャッシュは使わない（sweep.yml と同じ理由）
+      - uses: jdx/mise-action@v5.3.0
+        with:
+          cache: false
+          install_args: rust
+
+      - name: ビルド
+        run: cargo build --release --locked
+
+      # 終了コードが 0 以外なら失敗にする（2: 設定・環境変数、4: R2 のエラー、5: 途中で止まった）
+      - name: リレーに送る
+        env:
+          R2_ENDPOINT: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          R2_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+          MAX_NEW: ${{ inputs.max_new }}
+        run: ./target/release/nostr-backup push --to wss://relay.rikiyaota.kyoto --max-new "$MAX_NEW"

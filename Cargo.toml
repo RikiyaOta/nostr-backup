@@ -26,3 +26,6 @@ tracing-subscriber = "0.3.23"
 # テストで、プロセス内で動くリレー（MockRelay）を使う
 nostr-sdk = { version = "=0.45.7", features = ["local-relay"] }
 serde_json = "1.0.154"
+# テストで、決まった OK を返すリレーを立てる。版は nostr-sdk が使っているものに合わせる
+tokio = { version = "1.54.1", features = ["net"] }
+tokio-tungstenite = { version = "0.28.0", default-features = false, features = ["handshake"] }
