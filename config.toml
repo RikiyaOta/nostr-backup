@@ -9,6 +9,7 @@ pubkey = "npub1vg07ayjj6xmvya8vdzss4gw0zdge6a95gk038h4xpfw066x9vxqsp22ygn"
 seed = [
   "wss://relay.damus.io",
   "wss://nos.lol",
+  "wss://relay.rikiyaota.kyoto",
 ]
 # 自分の kind 10002（使っているリレーの一覧）に載っているリレーも取得元に加える
 use_nip65 = true

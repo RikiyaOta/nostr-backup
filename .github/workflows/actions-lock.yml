@@ -1,0 +1,41 @@
+# actions.lock が、公式の gh actions-lock の生成結果と同じかを確かめる。違えば、正しい中身をログに出して失敗する。
+# gh actions-lock を動かせない環境（web 版の Claude Code など）では、その中身をそのままコミットする（AGENTS.md）。
+# 鍵は使わない。リポジトリへの書き込みもしない
+name: actions-lock
+
+on:
+  pull_request:
+    paths: [".github/workflows/**"]
+
+permissions: {}
+
+jobs:
+  actions-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: actions.lock を生成して比べる
+        env:
+          GH_TOKEN: ${{ github.token }} # 公開されている action を読むためだけに使う
+          VERSION: v0.5.1
+          SHA256: 94009f287cfcc046ff371824824c203a8a44c981ca2dac344052744897c29c3a
+        run: |
+          tool="${RUNNER_TEMP}/gh-actions-lock"
+          curl -fsSL -o "$tool" "https://github.com/github/gh-actions-lock/releases/download/${VERSION}/linux-amd64"
+          echo "${SHA256}  ${tool}" | sha256sum --check
+          chmod +x "$tool"
+          "$tool" --no-interactive
+          lock=.github/workflows/actions.lock
+          sha256sum "$lock"
+          echo "----- BEGIN actions.lock"
+          cat "$lock"
+          echo "----- END actions.lock"
+          # ツールがワークフローを書き換えた場合も、ここで見つける
+          git add --intent-to-add .github
+          git diff --exit-code -- .github

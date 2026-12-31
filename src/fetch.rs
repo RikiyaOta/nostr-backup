@@ -120,8 +120,8 @@ pub async fn paginate<S: PageSource>(source: &S, base: &Filter, opts: PagingOpti
 
 /// 1つのリレーへの接続
 pub struct RelaySource {
-    relay: Relay,
-    req_timeout: Duration,
+    pub(crate) relay: Relay,
+    pub(crate) req_timeout: Duration,
 }
 
 impl RelaySource {

@@ -27,12 +27,40 @@ enum Loaded {
     Error,
 }
 
+/// R2 から読み、検証に通ったイベント。`created_at` の昇順（同じ時刻なら id の順）
+#[derive(Debug, Default)]
+pub struct LoadedEvents {
+    pub events: Vec<Event>,
+    /// 読めたが、検証に通らなかった（または置き場所が中身と合わない）オブジェクト
+    pub invalid: usize,
+    /// 読み出しに失敗したオブジェクト
+    pub errors: usize,
+}
+
 pub async fn export<S: Store, W: Write>(
     store: &S,
     me: &PublicKey,
     kinds: &[u16],
     out: &mut W,
 ) -> anyhow::Result<ExportSummary> {
+    let loaded = load(store, me, kinds).await?;
+    for event in &loaded.events {
+        writeln!(out, "{}", event.as_json())?;
+    }
+    out.flush()?;
+    Ok(ExportSummary {
+        written: loaded.events.len(),
+        invalid: loaded.invalid,
+        errors: loaded.errors,
+    })
+}
+
+/// 自分の pubkey 配下のイベントをすべて読む。`kinds` が空でなければ、その kind だけを読む
+pub async fn load<S: Store>(
+    store: &S,
+    me: &PublicKey,
+    kinds: &[u16],
+) -> anyhow::Result<LoadedEvents> {
     let prefixes: Vec<String> = if kinds.is_empty() {
         vec![owner_prefix(me)]
     } else {
@@ -49,7 +77,7 @@ pub async fn export<S: Store, W: Write>(
     for prefix in &prefixes {
         keys.extend(store.list(prefix).await?);
     }
-    tracing::info!(objects = keys.len(), "書き出すオブジェクトを数えた");
+    tracing::info!(objects = keys.len(), "読み出すオブジェクトを数えた");
 
     let loaded: Vec<Loaded> = futures::stream::iter(keys)
         .map(|key| async move {
@@ -82,22 +110,18 @@ pub async fn export<S: Store, W: Write>(
         .collect()
         .await;
 
-    let mut summary = ExportSummary::default();
-    let mut events: Vec<Event> = Vec::with_capacity(loaded.len());
+    let mut summary = LoadedEvents::default();
     for item in loaded {
         match item {
-            Loaded::Ok(event) => events.push(*event),
+            Loaded::Ok(event) => summary.events.push(*event),
             Loaded::Invalid => summary.invalid += 1,
             Loaded::Error => summary.errors += 1,
         }
     }
 
-    events.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
-    for event in &events {
-        writeln!(out, "{}", event.as_json())?;
-    }
-    out.flush()?;
-    summary.written = events.len();
+    summary
+        .events
+        .sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
     Ok(summary)
 }
 
